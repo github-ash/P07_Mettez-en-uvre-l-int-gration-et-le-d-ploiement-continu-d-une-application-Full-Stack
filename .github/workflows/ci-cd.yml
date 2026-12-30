@@ -1,0 +1,178 @@
+name: CI et publication Orion
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '25 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: orion-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Builds, tests et qualité
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
+      SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            back/*.gradle
+            back/gradle/wrapper/gradle-wrapper.properties
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: front/package-lock.json
+      - name: Construire et tester Spring Boot
+        working-directory: back
+        run: sh ./gradlew --no-daemon build jacocoTestReport
+      - name: Installer les dépendances Angular
+        if: ${{ !cancelled() }}
+        id: npm
+        working-directory: front
+        run: npm ci
+      - name: Construire Angular
+        if: ${{ !cancelled() && steps.npm.outcome == 'success' }}
+        working-directory: front
+        run: npm run build
+      - name: Tester Angular en mode headless
+        if: ${{ !cancelled() && steps.npm.outcome == 'success' }}
+        working-directory: front
+        run: npm test -- --watch=false --browsers=ChromeHeadless --code-coverage
+      - name: Auditer les dépendances npm de production
+        if: ${{ !cancelled() && github.event_name == 'schedule' && steps.npm.outcome == 'success' }}
+        working-directory: front
+        run: |
+          if ! npm audit --omit=dev --audit-level=high --json > npm-audit.json; then
+            echo "::warning::Audit npm en échec ou alertes élevées ; consulter npm-audit.json."
+          fi
+      - name: Conserver les rapports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rapports-tests-et-audit
+          path: |
+            back/build/reports/tests/test/
+            back/build/test-results/test/
+            back/build/reports/jacoco/test/
+            front/coverage/microcrm/
+            front/npm-audit.json
+          retention-days: 14
+      - name: Vérifier la configuration SonarQube Cloud
+        if: >-
+          github.ref == 'refs/heads/main' ||
+          (github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.actor != 'dependabot[bot]')
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          : "${SONAR_TOKEN:?Configurer le secret SONAR_TOKEN}"
+          : "${SONAR_ORGANIZATION:?Configurer la variable SONAR_ORGANIZATION}"
+          : "${SONAR_PROJECT_KEY:?Configurer la variable SONAR_PROJECT_KEY}"
+      - name: Analyser le code et appliquer la Quality Gate
+        if: >-
+          github.ref == 'refs/heads/main' ||
+          (github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.actor != 'dependabot[bot]')
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: https://sonarcloud.io
+        with:
+          args: >
+            -Dsonar.organization=${{ env.SONAR_ORGANIZATION }}
+            -Dsonar.projectKey=${{ env.SONAR_PROJECT_KEY }}
+
+  containers:
+    name: Images et démarrage Compose
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Construire et démarrer les services
+        run: docker compose up --build --detach
+      - name: Vérifier le front et l’API
+        run: bash scripts/smoke-compose.sh
+      - name: Scanner l’image front (rapport périodique)
+        if: ${{ github.event_name == 'schedule' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: orion-microcrm-front:local
+          severity: HIGH,CRITICAL
+          exit-code: '0'
+      - name: Scanner l’image back (rapport périodique)
+        if: ${{ github.event_name == 'schedule' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: orion-microcrm-back:local
+          severity: HIGH,CRITICAL
+          exit-code: '0'
+      - name: Archiver les images testées pour la publication
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        run: docker save orion-microcrm-front:local orion-microcrm-back:local | gzip > orion-images.tar.gz
+        shell: bash
+      - name: Transmettre les images au job de publication
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: images-orion
+          path: orion-images.tar.gz
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Diagnostiquer un échec Compose
+        if: ${{ failure() }}
+        run: docker compose logs --no-color --tail=100
+      - name: Arrêter les services
+        if: ${{ always() }}
+        run: docker compose down
+
+  publish:
+    name: Publication sur GHCR
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    needs: [tests, containers]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: images-orion
+      - name: Envoyer les deux images validées
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          docker load --input orion-images.tar.gz
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          namespace="ghcr.io/${GITHUB_REPOSITORY,,}"
+          for service in back front; do
+            image="$namespace/$service:$GITHUB_SHA"
+            docker tag "orion-microcrm-$service:local" "$image"
+            docker push "$image"
+            printf -- '- `%s`\n' "$image" >> "$GITHUB_STEP_SUMMARY"
+          done
