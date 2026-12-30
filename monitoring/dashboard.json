@@ -1,0 +1,83 @@
+{
+  "title": "Orion - Surveillance du CRM",
+  "description": "Démonstration locale. Les événements GELF/UDP peuvent être perdus ; ces indicateurs ne sont pas une mesure de production.",
+  "time_range": {"from": "now-1h", "to": "now"},
+  "panels": [
+    {
+      "grid": {"x": 0, "y": 0, "w": 24, "h": 12},
+      "type": "vis",
+      "config": {
+        "type": "xy",
+        "title": "Requêtes HTTP par intervalle",
+        "styling": {"overlays": {"partial_buckets": {"visible": true}}},
+        "layers": [{
+          "type": "bar",
+          "data_source": {
+            "type": "data_view_spec",
+            "index_pattern": "orion-logs-*",
+            "time_field": "@timestamp"
+          },
+          "x": {"operation": "date_histogram", "field": "@timestamp"},
+          "y": [{"operation": "count", "filter": {"language": "kql", "expression": "orion.http.status: *"}}]
+        }]
+      }
+    },
+    {
+      "grid": {"x": 24, "y": 0, "w": 24, "h": 12},
+      "type": "vis",
+      "config": {
+        "type": "xy",
+        "title": "Réponses 5xx par intervalle",
+        "styling": {"overlays": {"partial_buckets": {"visible": true}}},
+        "layers": [{
+          "type": "bar",
+          "data_source": {
+            "type": "data_view_spec",
+            "index_pattern": "orion-logs-*",
+            "time_field": "@timestamp"
+          },
+          "x": {"operation": "date_histogram", "field": "@timestamp"},
+          "y": [{"operation": "count", "filter": {"language": "kql", "expression": "orion.http.status >= 500 and orion.http.status < 600"}}]
+        }]
+      }
+    },
+    {
+      "grid": {"x": 0, "y": 12, "w": 24, "h": 12},
+      "type": "vis",
+      "config": {
+        "type": "xy",
+        "title": "Taux de réponses 5xx (%)",
+        "styling": {"overlays": {"partial_buckets": {"visible": true}}},
+        "layers": [{
+          "type": "line",
+          "data_source": {
+            "type": "data_view_spec",
+            "index_pattern": "orion-logs-*",
+            "time_field": "@timestamp"
+          },
+          "x": {"operation": "date_histogram", "field": "@timestamp"},
+          "y": [{"operation": "formula", "formula": "100 * count(kql='orion.http.status >= 500 and orion.http.status < 600') / count(kql='orion.http.status: *')"}]
+        }]
+      }
+    },
+    {
+      "grid": {"x": 24, "y": 12, "w": 24, "h": 12},
+      "type": "vis",
+      "config": {
+        "type": "xy",
+        "title": "Latence HTTP : percentile 95 (secondes)",
+        "styling": {"overlays": {"partial_buckets": {"visible": true}}},
+        "layers": [{
+          "type": "line",
+          "data_source": {
+            "type": "data_view_spec",
+            "index_pattern": "orion-logs-*",
+            "time_field": "@timestamp"
+          },
+          "x": {"operation": "date_histogram", "field": "@timestamp"},
+          "y": [{"operation": "percentile", "field": "orion.http.duration", "percentile": 95}]
+        }]
+      }
+    }
+  ]
+}

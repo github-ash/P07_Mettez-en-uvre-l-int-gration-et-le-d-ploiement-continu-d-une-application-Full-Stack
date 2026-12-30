@@ -65,6 +65,8 @@ services:
         condition: service_healthy
     environment:
       ELASTICSEARCH_HOSTS: '["http://elasticsearch:9200"]'
+      TELEMETRY_OPTIN: "false"
+      TELEMETRY_ALLOWCHANGINGOPTINSTATUS: "false"
     mem_limit: 1g
     ports:
       - "127.0.0.1:${ORION_KIBANA_PORT:-5601}:5601"

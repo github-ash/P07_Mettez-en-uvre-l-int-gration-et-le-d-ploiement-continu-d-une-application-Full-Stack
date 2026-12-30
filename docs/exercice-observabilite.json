@@ -1,0 +1,18 @@
+{
+  "type": "Exercice local contrôlé, données fictives ; ce n'est pas la production",
+  "commit": "a651390d29b3787b0a7b21210ccd1c803a89b6a3",
+  "commit_time_utc": "2026-12-30T09:36:54Z",
+  "exercise_started_utc": "2026-12-30T10:14:29.349Z",
+  "successful_rollout_utc": "2026-12-30T10:14:36.706Z",
+  "faulty_rollout_started_utc": "2026-12-30T10:14:36.706Z",
+  "incident_detected_utc": "2026-12-30T10:14:37.491Z",
+  "service_recovered_utc": "2026-12-30T10:14:42.510Z",
+  "method": "Une recréation du back réussie, suivie d'un déploiement volontairement invalide, réponse HTTP 502, puis retour à la configuration précédente et réponse HTTP 200.",
+  "http_sample_start_utc": "2026-12-30T10:14:29.349Z",
+  "http_sample_end_utc": "2026-12-30T10:14:47.000Z",
+  "http_events": 29,
+  "http_200": 7,
+  "http_502": 22,
+  "http_duration_p95_seconds": 0.1383848567,
+  "limitations": "Les requêtes incluent les vérifications et tentatives de disponibilité ; GELF/UDP peut perdre des événements. Le mauvais déploiement est une panne volontaire, et un exemple ne permet aucune conclusion statistique de production."
+}

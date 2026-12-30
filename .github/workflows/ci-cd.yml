@@ -7,6 +7,11 @@ on:
   schedule:
     - cron: '25 3 * * *'
   workflow_dispatch:
+    inputs:
+      run_periodic_checks:
+        description: Exécuter également les audits périodiques
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -62,7 +67,7 @@ jobs:
         working-directory: front
         run: npm test -- --watch=false --browsers=ChromeHeadless --code-coverage
       - name: Auditer les dépendances npm de production
-        if: ${{ !cancelled() && github.event_name == 'schedule' && steps.npm.outcome == 'success' }}
+        if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.run_periodic_checks) && steps.npm.outcome == 'success' }}
         working-directory: front
         run: |
           if ! npm audit --omit=dev --audit-level=high --json > npm-audit.json; then
@@ -127,19 +132,22 @@ jobs:
         run: |
           docker compose config --quiet
           docker compose -f docker-compose.yml -f compose.monitoring.yml config --quiet
+          python3 -m unittest discover -s scripts/tests -v
       - name: Construire et démarrer les services
         run: docker compose up --build --detach
       - name: Vérifier le front et l’API
         run: bash scripts/smoke-compose.sh
+      - name: Tester la sauvegarde et la reprise de démonstration
+        run: bash scripts/test-demo-backup.sh
       - name: Scanner l’image front (rapport périodique)
-        if: ${{ github.event_name == 'schedule' }}
+        if: ${{ github.event_name == 'schedule' || inputs.run_periodic_checks }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: orion-microcrm-front:local
           severity: HIGH,CRITICAL
           exit-code: '0'
       - name: Scanner l’image back (rapport périodique)
-        if: ${{ github.event_name == 'schedule' }}
+        if: ${{ github.event_name == 'schedule' || inputs.run_periodic_checks }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: orion-microcrm-back:local
