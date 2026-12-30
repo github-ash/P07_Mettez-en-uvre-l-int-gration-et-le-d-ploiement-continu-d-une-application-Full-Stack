@@ -20,6 +20,9 @@ jobs:
     name: Builds, tests et qualité
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
     env:
       SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
       SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
@@ -83,12 +86,20 @@ jobs:
           (github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name == github.repository &&
           github.actor != 'dependabot[bot]')
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
-          : "${SONAR_TOKEN:?Configurer le secret SONAR_TOKEN}"
           : "${SONAR_ORGANIZATION:?Configurer la variable SONAR_ORGANIZATION}"
           : "${SONAR_PROJECT_KEY:?Configurer la variable SONAR_PROJECT_KEY}"
+      - name: Obtenir une autorisation Sonar temporaire
+        if: >-
+          github.ref == 'refs/heads/main' ||
+          (github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.actor != 'dependabot[bot]')
+        id: sonar-auth
+        uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
+        with:
+          project-key: ${{ env.SONAR_PROJECT_KEY }}
+          export-env: false
       - name: Analyser le code et appliquer la Quality Gate
         if: >-
           github.ref == 'refs/heads/main' ||
@@ -97,7 +108,7 @@ jobs:
           github.actor != 'dependabot[bot]')
         uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
         env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_TOKEN: ${{ steps.sonar-auth.outputs.sonar-token }}
           SONAR_HOST_URL: https://sonarcloud.io
         with:
           args: >
