@@ -159,7 +159,9 @@ Le tout-en-un historique est remplacé par les deux services Compose.
    Quality Gate non validée fait échouer le contrôle.
 4. Protéger `main` avec une PR relue et les deux jobs de CI requis, une fois
    les premiers résultats disponibles. Le workflow peut être rejoué depuis
-   **Actions**. Le déclenchement manuel et le cron ne publient pas d'images.
+   **Actions**. En lancement manuel, cocher `run_periodic_checks` pour exécuter
+   aussi l'audit npm et les scans d'images. Le lancement manuel et le cron ne
+   publient pas d'images.
 
 ### Déployer les images publiées et revenir en arrière
 
@@ -200,27 +202,25 @@ docker compose -f docker-compose.yml -f compose.monitoring.yml up -d --build
 docker compose -f docker-compose.yml -f compose.monitoring.yml ps
 ```
 
-Ouvrir http://127.0.0.1:5601, puis **Stack Management → Data Views → Create
-data view** : motif `orion-logs-*`, champ temporel `@timestamp`. Générer des
-requêtes sur http://127.0.0.1:18080 puis, dans **Discover**, sélectionner cette
-vue et une période incluant les dernières minutes. Vérifier la présence de
-journaux des deux services et rechercher `orion.http.status` pour les accès
-HTTP. Les champs `orion.http.status` et `orion.http.duration` correspondent au
-code HTTP et à la durée en secondes ; les messages applicatifs ne contiennent
-pas nécessairement ces champs.
+Attendre que Kibana soit disponible, puis installer le tableau de bord et la
+vue Discover avec Python 3 :
 
-Dans **Visualize Library → Lens**, créer et enregistrer :
+```shell
+python scripts/setup-monitoring.py --url http://127.0.0.1:5601
+```
 
-1. **Volumétrie et pics** : filtrer `orion.http.status: *`, axe horizontal
-   histogramme de `@timestamp` par minute, axe vertical `Count`.
-2. **Erreurs serveur** : même axe, filtre `orion.http.status >= 500` et
-   `orion.http.status < 600`, puis `Count`. Pour le taux 5xx, ajouter une
-   formule Lens `count(kql='orion.http.status >= 500 and orion.http.status < 600') / count()`
-   sur les seuls événements ayant un statut ; afficher en pourcentage.
-3. **Latence** : même axe et filtre de statut, agrégation percentile 95 de
-   `orion.http.duration` (secondes).
+La télémétrie Kibana vers Elastic est désactivée dans cet environnement.
+Cette commande remplace le tableau de bord `orion-microcrm` s'il existe déjà.
+Avec un autre port Kibana, adapter l'URL. Ouvrir l'adresse affichée : le
+tableau montre le volume de requêtes et ses pics, les réponses 5xx, leur taux
+et le 95e percentile de latence. L'intervalle de regroupement dépend de la
+période choisie. Dans **Discover**, sélectionner `Orion - Journaux` et une
+période incluant les dernières minutes. Générer des requêtes sur
+http://127.0.0.1:18080 si nécessaire. Les champs `orion.http.status` et
+`orion.http.duration` correspondent au code HTTP et à la durée en secondes.
+Les logs applicatifs ne contiennent pas nécessairement ces champs.
 
-Ajouter ces visualisations à un tableau de bord. Pour distinguer une absence
+Pour distinguer une absence
 de trafic d'une panne de collecte, générer régulièrement une requête synthétique
 et vérifier l'arrivée d'un événement récent dans Discover, ainsi que l'état
 de Logstash et d'Elasticsearch. Une alerte externe de disponibilité reste
@@ -247,6 +247,40 @@ Le volume Elasticsearch persiste après `down`. Ne le supprimer qu'après avoir
 identifié le volume du projet et décidé que ses journaux peuvent être perdus.
 Le Compose sans overlay ne dépend pas d'ELK.
 
+### Exercice de sauvegarde et reprise
+
+**Données fictives uniquement.** L'application garde sa base HSQLDB en mémoire.
+Le script suivant exporte les personnes, organisations et associations par
+l'API ; suspendre toute écriture pendant l'export. Le JSON n'est pas chiffré et
+ne doit pas être ajouté à Git.
+
+```shell
+python scripts/demo_backup.py export --url http://127.0.0.1:18080 --file sauvegarde-demo.json
+python scripts/demo_backup.py restore --url http://127.0.0.1:18081 --file sauvegarde-demo.json
+```
+
+La restauration exige une **instance locale distincte et vide**, et refuse
+une cible contenant déjà des données. Les identifiants et dates de création
+sont régénérés ; seule la correspondance des associations est reconstruite.
+La procédure n'est ni transactionnelle ni une sauvegarde native complète.
+En cas d'échec, la cible peut être partiellement remplie : la jeter uniquement
+si elle est jetable, puis recommencer avec une cible vide.
+
+Pour tester automatiquement la reprise sans toucher aux données de la source,
+avec Bash, Python 3 et Docker :
+
+```shell
+bash scripts/test-demo-backup.sh http://127.0.0.1:18080
+```
+
+Le test crée une cible Compose isolée avec les images locales, en efface les
+seules données de démonstration après vérification, restaure, compare les
+attributs et associations, puis supprime cette cible. Le port 18083 doit être
+libre ; le changer avec `ORION_RESTORE_TEST_PORT` si nécessaire. La CI rejoue
+cet exercice à chaque changement. Avant toute exploitation réelle, remplacer
+ce mécanisme par une base persistante, des sauvegardes natives cohérentes et
+chiffrées, et une restauration complète testée.
+
 ## Plan d'industrialisation Orion
 
 Le [dossier technique PDF](docs/documentation-technique-orion.pdf) détaille les
@@ -271,7 +305,7 @@ et Spring Boot avant mise en production, sur une branche dédiée.
 
 | Événement | Contrôles | Décision |
 | --- | --- | --- |
-| Push et pull request | Builds, JUnit, Karma headless, rapports JaCoCo/LCOV et démarrage Compose sur le runner | Un échec bloque l'intégration. |
+| Push et pull request | Builds, JUnit, Karma headless, rapports JaCoCo/LCOV, démarrage Compose et exercice de reprise sur le runner | Un échec bloque l'intégration. |
 | PR de confiance et push sur `main` | SonarQube Cloud, en plus des tests | La Quality Gate bloque la livraison. Aucun secret pour les PR de forks. |
 | Une fois par jour | Rejouer la CI de `main`, contrôler les dépendances npm et les images | Examiner les échecs et avis critiques au prochain jour ouvré. |
 | Avant chaque mise en service | Démarrer les images à livrer, vérifier le front, une route SPA et les collections de l'API | Pas de mise en service sans smoke test réussi et chemin de retour documenté. |

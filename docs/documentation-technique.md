@@ -51,6 +51,8 @@ Références : angular.dev/reference/versions ; docs.gradle.org/8.7/userguide/co
 
 Push, pull request vers main, planification et lancement manuel déclenchent le workflow. Deux jobs démarrent en parallèle : le job de build/tests/qualité et le job de construction et de démarrage Compose. Sur un push de main, le job de publication s’exécute après succès des deux autres ; un dernier job récupère le couple publié et vérifie son démarrage.
 
+Le lancement manuel peut activer les contrôles périodiques grâce à l’option run_periodic_checks. Cette option ne publie pas d’images. La planification quotidienne reste indépendante et son exécution doit être vérifiée dans Actions après son prochain déclenchement.
+
 ## Builds, tests et qualité
 
 Les étapes Java valident le Wrapper, compilent le projet, créent le JAR, exécutent JUnit et exportent JaCoCo. Les étapes Angular installent strictement les dépendances verrouillées, construisent le front et exécutent Karma en mode headless avec sortie LCOV. Les rapports sont accessibles dans l’artefact rapports-tests-et-audit pendant 14 jours.
@@ -126,6 +128,7 @@ Réutiliser les deux références du dernier run sain et répéter pull, démarr
 - Angular : tests de services et de composants en navigateur headless, test du contrat HTTP de l’association d’un individu à une organisation et rapport LCOV.
 - Java : démarrage du contexte Spring, intégration JPA et rapport JaCoCo. Le dépôt ne contient pas une suite complète de tests métier.
 - Compose : disponibilité du front, fallback d’une route profonde, réponse HAL de /api/persons et /api/organizations. Ce contrôle n’exécute pas tout le parcours utilisateur dans un navigateur.
+- Reprise : export des données fictives, refus d’une cible non vide, restauration dans une instance Compose jetable et comparaison des attributs et associations.
 - SonarQube Cloud : défauts de qualité et de sécurité sur le code analysé, couverture et Quality Gate. Les dépendances et couches d’images font l’objet de contrôles séparés.
 
 ## Cadence et réponse aux échecs
@@ -133,6 +136,7 @@ Réutiliser les deux références du dernier run sain et répéter pull, démarr
 - Push : valider chaque modification. Les rapports servent au diagnostic sans publier les branches de travail.
 - Pull request : empêcher les régressions avant la fusion ; vérifier la qualité lorsque le contexte d’analyse est autorisé.
 - Quotidien à 03 h 25 UTC : rejouer main, auditer les dépendances npm de production et scanner les deux images. Examiner les alertes élevées au prochain jour ouvré.
+- À la demande : lancer les mêmes contrôles périodiques via run_periodic_checks pour vérifier immédiatement leur fonctionnement, sans attendre le cron.
 - Avant déploiement : redémarrer le couple publié et vérifier les routes. En préproduction, ajouter un essai manuel de création, édition et association avec des données d’essai.
 
 Une compilation, un test, un smoke test ou un Quality Gate en échec bloque la livraison. Les alertes périodiques de dépendances déclenchent un traitement, pas une correction automatique.
@@ -185,6 +189,12 @@ La maturité est initiale : la validation et la publication des images sont auto
 
 Après chaque mise en service réelle, l’équipe d’exploitation enregistre environnement, service, identifiant du changement, SHA et heures de commit et de déploiement réussi. Elle rattache les incidents et retours arrière à la mise en service, avec début et fin d’incident. En revue mensuelle : compter les mises en service réussies par semaine, calculer la médiane commit-vers-production, le nombre de déploiements ayant causé un incident divisé par le nombre de déploiements évalués, puis la médiane début-vers-rétablissement. Consigner la fenêtre d’observation et les changements encore trop récents pour évaluer l’échec ; distinguer zéro événement de données absentes.
 
+## Calcul pédagogique sur un exercice isolé
+
+Le 30 décembre 2026, sur le seul environnement local orion-soutenance, le commit de documentation a651390 a été suivi d’une recréation réussie du back à 10 h 14 min 36,706 s UTC. Ce commit ne modifiait pas le code métier : il sert uniquement de repère temporel pédagogique. Un second déploiement volontairement invalide a produit une réponse 502 ; un retour à la configuration précédente a rétabli une réponse 200 à 10 h 14 min 42,510 s. La chronologie chiffrée figure dans docs/exercice-observabilite.json.
+
+Sur cet échantillon de démonstration : un déploiement avant réussi et un déploiement avant défaillant, hors retour arrière, soit un taux d’échec de 1/2 = 50 % ; une mise en service réussie pendant l’exercice ; un délai commit-vers-mise en service de 37 min 42,706 s ; un rétablissement de 5,019 s après détection du 502, ou 5,804 s après le début du déploiement invalide. Ce sont des calculs pédagogiques sur une seule séquence, pas des métriques DORA de production ni un classement de maturité. Une période plus longue et des événements réels restent nécessaires.
+
 ## Tableau de bord et alertes
 
 Dans GitHub Actions, suivre la durée de build et de tests, la part des runs réussis et les échecs de publication. Dans SonarQube Cloud, suivre le Quality Gate, la couverture du nouveau code et l’âge des alertes ouvertes. En exploitation, ajouter un contrôle de disponibilité HTTP et un taux de réponses 5xx (5xx / requêtes) par fenêtre de cinq minutes.
@@ -197,9 +207,11 @@ L’overlay Compose optionnel transmet les sorties front et back via le pilote D
 
 Le journal d’accès Caddy fournit le statut et la durée en secondes, sans URL, IP cliente ni en-têtes. Sur les événements HTTP uniquement, suivre le nombre de requêtes par minute et ses pics, le taux de réponses 5xx sur le nombre total de réponses, et le 95e percentile de durée. Examiner en parallèle les erreurs applicatives Spring. Ces indicateurs d’accès au proxy ne remplacent ni les mesures internes, ni les traces distribuées.
 
-Toutes les versions Elastic sont alignées. En test local isolé, Kibana était accessible, les journaux des deux services ont été indexés, et des requêtes 200 et 502 ont produit statut et durée numériques sans les marqueurs fictifs de l’URL ou des en-têtes. Une vue de données Kibana a été créée ; les visualisations restent à construire avec la procédure du README. L’application a répondu pendant un arrêt de Logstash. Le démarrage de l’overlay attend le pipeline, mais GELF/UDP peut perdre des messages lors d’une panne et biaiser volumes et taux.
+Toutes les versions Elastic sont alignées. En test local isolé, Kibana était accessible, les journaux des deux services ont été indexés, et des requêtes 200 et 502 ont produit statut et durée numériques sans les marqueurs fictifs de l’URL ou des en-têtes. La commande scripts/setup-monitoring.py installe la vue de données et le tableau de bord versionné : volumétrie, nombre de 5xx, taux de 5xx et latence p95. Les quatre graphiques ont été affichés dans Kibana. L’application a répondu pendant un arrêt de Logstash. Le démarrage de l’overlay attend le pipeline, mais GELF/UDP peut perdre des messages lors d’une panne et biaiser volumes et taux.
 
-La démonstration désactive la sécurité Elasticsearch ; Kibana et le port GELF sont limités à la boucle locale, sans authentification ni TLS. Ne pas utiliser de données réelles : les logs Spring restent susceptibles d’en contenir. Un contrôle synthétique externe doit vérifier périodiquement que des événements récents arrivent. Aucune alerte automatique ni politique d’expiration des index n’est incluse : surveiller l’espace et définir rétention et suppression avant exploitation. Pour un usage réel, activer TLS et authentification, filtrer les données, contrôler les accès, utiliser une collecte acquittée et tester sauvegarde et restauration.
+Durant l’exercice local entre 10 h 14 min 29,349 s et 10 h 14 min 47 s UTC, Elasticsearch a compté 29 accès : 7 réponses 200 et 22 réponses 502, soit 75,86 % de 5xx et un p95 de 0,138 s. Les 29 accès appartiennent à une minute partielle ; ils incluent les vérifications répétées au démarrage et la panne volontaire, et ne décrivent pas une charge réelle. Le pic d’erreurs signale l’indisponibilité provoquée du back ; la priorité est d’améliorer la disponibilité au déploiement et d’ajouter des alertes externes. Aucun seuil de production ne peut être calibré sur cet échantillon.
+
+La démonstration désactive la sécurité Elasticsearch et la télémétrie Kibana vers Elastic ; Kibana et le port GELF sont limités à la boucle locale, sans authentification ni TLS. Ne pas utiliser de données réelles : les logs Spring restent susceptibles d’en contenir. Un contrôle synthétique externe doit vérifier périodiquement que des événements récents arrivent. Aucune alerte automatique ni politique d’expiration des index n’est incluse : surveiller l’espace et définir rétention et suppression avant exploitation. Pour un usage réel, activer TLS et authentification, filtrer les données, contrôler les accès, utiliser une collecte acquittée et tester sauvegarde et restauration.
 
 ---
 
@@ -210,6 +222,8 @@ La démonstration désactive la sécurité Elasticsearch ; Kibana et le port GEL
 Aujourd’hui HSQLDB réside en mémoire : un arrêt perd les enregistrements modifiés, et le redémarrage recharge seulement les données de démonstration. Ne pas confondre restauration de l’image et restauration des données.
 
 Conserver Git comme référence de configuration et GHCR pour les couples validés nécessaires au retour arrière. Chaque mois, démarrer une ancienne version validée dans un environnement séparé, exécuter le smoke test et consigner la durée et les écarts. Réinjecter séparément les secrets depuis le coffre approuvé, sans les sauvegarder avec le code.
+
+La démonstration dispose d’un export/import logique automatisé par API locale : scripts/demo_backup.py enregistre les attributs des personnes et organisations et leurs associations ; il refuse une cible non vide. scripts/test-demo-backup.sh crée une cible jetable, vérifie et retire uniquement ses données d’exemple, restaure, puis compare les attributs et les liens ; la CI exécute cet exercice à chaque changement. Une restauration locale de deux personnes liées à une organisation a été vérifiée. Le JSON n’est pas chiffré, l’export n’est pas atomique et nécessite l’arrêt des écritures ; identifiants et dates sont régénérés. N’utiliser que des données fictives. En cas d’échec, la cible peut être partielle et doit être recréée si elle est jetable. Les commandes et limites figurent dans le README.
 
 En cas d’ajout de persistance : export natif quotidien chiffré, rétention initiale de 30 jours et copie hors hôte avec accès restreint. Restaurer chaque mois dans une base isolée ; vérifier intégrité, comptages et parcours métier. Viser initialement RPO 24 heures et RTO 4 heures, à confirmer après un exercice réel. Suspendre les écritures et impliquer le responsable des données avant restauration en production.
 
