@@ -123,6 +123,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Valider les configurations Compose
+        run: |
+          docker compose config --quiet
+          docker compose -f docker-compose.yml -f compose.monitoring.yml config --quiet
       - name: Construire et démarrer les services
         run: docker compose up --build --detach
       - name: Vérifier le front et l’API

@@ -3,6 +3,16 @@
 }
 
 :8080 {
+	log {
+		output stdout
+		format filter {
+			wrap json
+			request delete
+			resp_headers delete
+			user_id delete
+		}
+	}
+
 	@api path /api /api/*
 	handle @api {
 		reverse_proxy back:8080
