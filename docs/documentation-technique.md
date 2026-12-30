@@ -1,0 +1,192 @@
+# Documentation technique — MicroCRM Orion
+
+Industrialisation de l’intégration et du déploiement continus
+
+Option B — scénario Orion
+
+Édition du 30 décembre 2026
+
+## Objet du dossier
+
+Ce dossier décrit la chaîne de livraison du CRM de démonstration Orion, de la modification du code jusqu’à la publication d’un couple d’images. Il distingue les contrôles vérifiés localement des opérations qui nécessitent les comptes GitHub et SonarQube Cloud de l’organisation.
+
+## Parcours de lecture
+
+- 02 — Introduction et audit du socle
+- 03 — Structure du pipeline
+- 04 — Reproductibilité et configuration
+- 05 — Images et orchestration
+- 06 — Livraison et retour arrière
+- 07 — Plan de testing périodique
+- 08 — Plan de sécurité
+- 09 — Monitoring et indicateurs
+- 10 — Sauvegarde, restauration et mises à jour
+
+---
+
+# 1. Introduction et audit du socle
+
+## Contexte et objectif
+
+Le CRM illustre la gestion d’individus et d’organisations. Avant industrialisation, le lancement reposait sur des commandes manuelles. L’objectif est de reproduire les builds, de rendre les tests et la qualité visibles et d’empêcher une publication à partir d’un commit non validé.
+
+## Inventaire initial
+
+- Back-end : Spring Boot 3.2.5, Java 17, Spring Data REST et JPA, HSQLDB en mémoire. Le Gradle Wrapper 8.7 fait foi : aucun POM Maven n’est fourni.
+- Front-end : Angular 17.3 et TypeScript 5.4. Le fichier de verrouillage est exploité via npm ci. Karma et Jasmine exécutent les tests en navigateur.
+- Tests fournis : démarrage du contexte Spring, recherche JPA par e-mail et six fichiers de tests Angular couvrant principalement la création des composants et services.
+- Déploiement historique : Dockerfile multi-cibles, sans Compose ni workflow GitHub Actions dans le socle local. L’ancienne URL d’API dépendait de localhost dans le navigateur.
+
+## Veille et arbitrages
+
+Java 17 correspond au projet et fonctionne avec Gradle 8.7 ; Java 26 installé sur le poste n’est pas dans la matrice du Wrapper. Angular 17.3 est compatible avec Node 20, pas avec Node 24 dans sa matrice publiée. Node 20 est un choix de compatibilité temporaire, réservé au build. Les mises à niveau d’Angular et de Spring sont un travail distinct avant exploitation réelle.
+
+Références : angular.dev/reference/versions ; docs.gradle.org/8.7/userguide/compatibility.html.
+
+---
+
+# 2.1 Structure du pipeline CI/CD
+
+## Exécution et dépendances
+
+Push, pull request vers main, planification et lancement manuel déclenchent le workflow. Deux jobs démarrent en parallèle : le job de build/tests/qualité et le job de construction et de démarrage Compose. Une seule branche du graphe a accès à GHCR : le job de publication, sur un push de main et après succès des deux autres.
+
+## Builds, tests et qualité
+
+Les étapes Java valident le Wrapper, compilent le projet, créent le JAR, exécutent JUnit et exportent JaCoCo. Les étapes Angular installent strictement les dépendances verrouillées, construisent le front et exécutent Karma en mode headless avec sortie LCOV. Les rapports sont accessibles dans l’artefact rapports-tests-et-audit pendant 14 jours.
+
+L’analyse Sonar exploite les classes compilées et les couvertures sans reconstruire le code. L’attente du Quality Gate fait partie du job : une erreur d’analyse ou un résultat refusé empêche la publication. Le scan avec secret n’est pas exécuté sur les PR externes ou Dependabot.
+
+## Pourquoi ces actions ?
+
+Les actions maintenues du catalogue GitHub configurent les environnements, les caches et le transfert des artefacts. Les actions Gradle et SonarSource gèrent la validation du Wrapper et l’analyse. Les références par SHA limitent le risque de déplacement d’un tag. La logique métier reste lisible dans le YAML et ne dépend pas d’un runner interne.
+
+---
+
+# 2.2 Scripts et 2.3 Reproductibilité
+
+## Commandes de développement
+
+- Back : depuis back, lancer sh ./gradlew build jacocoTestReport ou gradlew.bat sous Windows avec Java 17. Puis démarrer le JAR du répertoire build/libs.
+- Front : depuis front, exécuter npm ci puis npm start. Le serveur Angular relaie /api vers localhost:8080. Le front de développement écoute sur localhost:4200.
+- Tests Angular : npm test -- --watch=false --browsers=ChromeHeadless --code-coverage. Si nécessaire, renseigner CHROME_BIN avec le chemin du navigateur.
+- Vérification réseau : scripts/smoke-compose.sh prend une URL de base optionnelle. Il attend l’API, vérifie la forme HAL des deux collections et vérifie que la page d’accueil et une route profonde renvoient le shell Angular.
+
+## Configuration initiale GitHub
+
+Importer le dépôt approuvé dans SonarQube Cloud ; sélectionner l’analyse par GitHub Actions et désactiver l’analyse automatique. Dans GitHub, renseigner le secret SONAR_TOKEN et les variables SONAR_ORGANIZATION et SONAR_PROJECT_KEY. Ne pas copier le token dans la configuration locale, les commandes de démonstration ni les journaux.
+
+Configurer ensuite la protection de main avec une revue et les deux jobs requis. Pour reproduire un échec, ouvrir le run, lire l’étape en erreur, récupérer les rapports, reproduire localement et relancer le job via Actions. Tenir compte de la politique des secrets pour les contributeurs externes.
+
+---
+
+# 3.1 Images et 3.2 Orchestration
+
+## Construction et exécution
+
+Le Dockerfile construit Angular dans un stage Node 20 et ne copie dans l’image Caddy que les fichiers statiques. Le back est compilé avec le JDK Temurin 17 ; le JAR exécutable est copié dans un JRE Temurin 17. Les caches, builds locaux et dépendances npm du poste sont exclus du contexte de copie. Aucun besoin de Node ni de Gradle dans les images d’exécution.
+
+Les processus tournent avec un UID non privilégié. Compose supprime les capacités Linux et interdit l’obtention de privilèges supplémentaires. Caddy écoute au port 8080 dans son conteneur et publie le port hôte uniquement sur 127.0.0.1. Spring écoute sur le réseau interne sans port publié. La base en mémoire est embarquée dans la JVM : il n’y a ni service de base distinct ni volume de données à protéger aujourd’hui.
+
+## Flux d’une requête
+
+Navigateur → Caddy → fichiers Angular pour l’interface ; Caddy → Spring pour /api. Une route Angular ouverte directement retourne index.html ; les routes d’API n’empruntent pas ce fallback. L’origine unique évite le CORS permissif du socle. Le back prend en compte les en-têtes transmis par le proxy pour produire des liens HAL publics.
+
+## Lancement
+
+Depuis la racine : docker compose config --quiet, puis docker compose up --build --detach. Vérifier avec docker compose ps et ouvrir http://127.0.0.1:8080. Arrêter avec docker compose down. Ne pas exposer cette démonstration sans authentification à un réseau public.
+
+---
+
+# 3.3 Publication et déploiement
+
+## Contrat de publication
+
+Le job Compose exporte les deux images après le smoke test. Sur un push de main, il remet l’archive temporaire au job de publication. Celui-ci charge les mêmes images ; il ne relance pas le build. Sa permission packages:write est isolée des jobs qui exécutent du code de PR. Les deux références GHCR comportent le SHA Git et sont affichées dans le résumé du run.
+
+Une publication en deux opérations n’est pas atomique : une image peut être présente si le deuxième push échoue. Utiliser uniquement le couple issu d’un run terminé avec succès. Une référence vers un digest peut être conservée par l’exploitant pour figer une restauration longue durée. Les références SHA identifient le code mais ne remplacent pas un digest de registre.
+
+## Déploiement contrôlé
+
+- Choisir un run vert et copier ses deux références dans FRONT_IMAGE et BACK_IMAGE.
+- Pour des paquets privés, authentifier Docker avec un accès de lecture.
+- Exécuter docker compose pull, puis docker compose up --detach --no-build.
+- Exécuter le smoke test et examiner les journaux. Noter le SHA et le résultat dans le registre d’exploitation.
+
+## Retour arrière
+
+Réutiliser les deux références du dernier run sain et répéter pull, démarrage et smoke test. Vérifier à nouveau le front, les collections et les liens publics. Le workflow publie les images ; il ne déploie pas de serveur cible. Aucune release GitHub SemVer n’est déclenchée par cette version du pipeline.
+
+---
+
+# 4. Plan de testing périodique
+
+## Couverture des contrôles
+
+- Angular : tests de services et de composants en navigateur headless, test du contrat HTTP de l’association d’un individu à une organisation et rapport LCOV.
+- Java : démarrage du contexte Spring, intégration JPA et rapport JaCoCo. Le dépôt ne contient pas une suite complète de tests métier.
+- Compose : disponibilité du front, fallback d’une route profonde, réponse HAL de /api/persons et /api/organizations. Ce contrôle n’exécute pas tout le parcours utilisateur dans un navigateur.
+- SonarQube Cloud : défauts de qualité et de sécurité sur le code analysé, couverture et Quality Gate. Les dépendances et couches d’images font l’objet de contrôles séparés.
+
+## Cadence et réponse aux échecs
+
+- Push : valider chaque modification. Les rapports servent au diagnostic sans publier les branches de travail.
+- Pull request : empêcher les régressions avant la fusion ; vérifier la qualité lorsque le contexte d’analyse est autorisé.
+- Quotidien à 03 h 25 UTC : rejouer main, auditer les dépendances npm de production et scanner les deux images. Examiner les alertes élevées au prochain jour ouvré.
+- Avant déploiement : redémarrer le couple publié et vérifier les routes. En préproduction, ajouter un essai manuel de création, édition et association avec des données d’essai.
+
+Une compilation, un test, un smoke test ou un Quality Gate en échec bloque la livraison. Les alertes périodiques de dépendances déclenchent un traitement, pas une correction automatique.
+
+---
+
+# 5. Plan de sécurité
+
+## Analyse et limites des résultats
+
+SonarQube Cloud relève des vulnérabilités, des points sensibles à examiner, des défauts de maintenabilité et de fiabilité. Avant acceptation, consigner le lien de l’analyse, la décision du Quality Gate, la couverture du nouveau code, les alertes non traitées et leur propriétaire. Sans dépôt publié ni jeton activé, aucun de ces résultats distants n’est présenté comme observé.
+
+L’installation npm en build local a signalé 102 avis toutes dépendances confondues, dont 57 élevés et 7 critiques, lors de ce relevé. Ce nombre n’est ni un résultat Sonar ni une mesure de l’exploitabilité dans le conteneur final. Le tri doit distinguer dépendances de build, packages effectivement embarqués et contexte d’exposition.
+
+## Risques et mesures OWASP
+
+- Contrôle d’accès : ni identité ni autorisation métier dans cette démonstration. Maintenir l’accès sur boucle locale ; prévoir SSO, rôles, journalisation et TLS avant tout accès réel.
+- Chaîne d’approvisionnement : actions épinglées, Wrapper vérifié, npm ci, scans d’images et traitement planifié des dépendances obsolètes.
+- Mauvaise configuration et secrets : accès minimal, aucun secret sur une PR externe, rotation ciblée et suppression des valeurs exposées.
+- Remédiation : qualifier les alertes critiques immédiatement, planifier une correction séparée, rejouer les contrôles puis conserver la preuve de résolution.
+
+Références : owasp.org/Top10/ ; rules.sonarsource.com ; docs.sonarsource.com/sonarqube-cloud/.
+
+---
+
+# 6. Monitoring, métriques et KPI
+
+## Mesures DORA à suivre
+
+- Lead time : temps entre enregistrement du changement et mise en service réussie ; relever la médiane mensuelle.
+- Fréquence de déploiement : nombre de mises en service réussies par semaine, et non le nombre de pushs Docker.
+- Temps de rétablissement : intervalle entre le début d’un incident de changement et le rétablissement ; relever la médiane des incidents.
+- Taux d’échec des changements : déploiements qui nécessitent correction ou retour arrière, divisés par le total des déploiements sur la période.
+
+Aucun historique de production n’est disponible. Ces quatre mesures restent non observées, plutôt que déclarées à zéro. Un registre d’exploitation doit relier pour chaque mise en service le changement, le SHA, l’heure, l’incident éventuel et l’heure du rétablissement.
+
+## Tableau de bord et alertes
+
+Dans GitHub Actions, suivre la durée de build et de tests, la part des runs réussis et les échecs de publication. Dans SonarQube Cloud, suivre le Quality Gate, la couverture du nouveau code et l’âge des alertes ouvertes. En exploitation, ajouter un contrôle de disponibilité HTTP et un taux de réponses 5xx (5xx / requêtes) par fenêtre de cinq minutes.
+
+Traiter une publication échouée ou une indisponibilité en priorité. Identifier ensuite les tests instables et les durées anormales via une revue hebdomadaire. Objectifs et alertes chiffrés à calibrer après les premières semaines, avec des volumes suffisants pour éviter les seuils trompeurs.
+
+---
+
+# 7. Sauvegarde et 8. Plan de mise à jour
+
+## Sauvegarde et restauration
+
+Aujourd’hui HSQLDB réside en mémoire : un arrêt perd les enregistrements modifiés, et le redémarrage recharge seulement les données de démonstration. Ne pas confondre restauration de l’image et restauration des données.
+
+Conserver Git comme référence de configuration et GHCR pour les couples validés nécessaires au retour arrière. Chaque mois, démarrer une ancienne version validée dans un environnement séparé, exécuter le smoke test et consigner la durée et les écarts. Réinjecter séparément les secrets depuis le coffre approuvé, sans les sauvegarder avec le code.
+
+En cas d’ajout de persistance : export natif quotidien chiffré, rétention initiale de 30 jours et copie hors hôte avec accès restreint. Restaurer chaque mois dans une base isolée ; vérifier intégrité, comptages et parcours métier. Viser initialement RPO 24 heures et RTO 4 heures, à confirmer après un exercice réel. Suspendre les écritures et impliquer le responsable des données avant restauration en production.
+
+## Maintien des outils
+
+Chaque mois, revoir les versions Java, Gradle, Node, Angular et Spring, les bases Docker et les actions GitHub. Corriger les alertes prioritaires sans attendre la revue mensuelle. Mettre à niveau via PR ciblée avec lockfile régénéré, couverture et smoke test. Migrer Angular progressivement vers une version maintenue et sélectionner un Node encore supporté ; valider ensuite une version Spring Boot maintenue. Ajuster le plan en fonction du risque et des résultats, sans appliquer de mise à jour forcée non testée.
