@@ -184,6 +184,69 @@ Pour revenir en arrière, reprendre les deux références du dernier run validé
 et répéter la procédure. Ne pas sélectionner un tag issu d'un run dont une
 seule image a été publiée. La publication ne déploie pas de machine cible.
 
+### Observer les journaux avec ELK (démonstration locale)
+
+L'overlay optionnel `compose.monitoring.yml` ajoute Elasticsearch, Logstash et
+Kibana au Compose habituel. Prévoir au moins 4 Go de mémoire disponibles pour
+la stack, en plus de l'application. Les ports Kibana 5601 et GELF UDP 12201
+écoutent uniquement sur la boucle locale ; Elasticsearch n'est pas publié.
+Les variables `ORION_KIBANA_PORT` et `ORION_GELF_PORT` changent ces ports,
+et `CRM_PORT` celui de l'application. Exemple avec un port applicatif libre :
+
+```powershell
+$env:CRM_PORT = '18080'
+docker compose -f docker-compose.yml -f compose.monitoring.yml config --quiet
+docker compose -f docker-compose.yml -f compose.monitoring.yml up -d --build
+docker compose -f docker-compose.yml -f compose.monitoring.yml ps
+```
+
+Ouvrir http://127.0.0.1:5601, puis **Stack Management → Data Views → Create
+data view** : motif `orion-logs-*`, champ temporel `@timestamp`. Générer des
+requêtes sur http://127.0.0.1:18080 puis, dans **Discover**, sélectionner cette
+vue et une période incluant les dernières minutes. Vérifier la présence de
+journaux des deux services et rechercher `orion.http.status` pour les accès
+HTTP. Les champs `orion.http.status` et `orion.http.duration` correspondent au
+code HTTP et à la durée en secondes ; les messages applicatifs ne contiennent
+pas nécessairement ces champs.
+
+Dans **Visualize Library → Lens**, créer et enregistrer :
+
+1. **Volumétrie et pics** : filtrer `orion.http.status: *`, axe horizontal
+   histogramme de `@timestamp` par minute, axe vertical `Count`.
+2. **Erreurs serveur** : même axe, filtre `orion.http.status >= 500` et
+   `orion.http.status < 600`, puis `Count`. Pour le taux 5xx, ajouter une
+   formule Lens `count(kql='orion.http.status >= 500 and orion.http.status < 600') / count()`
+   sur les seuls événements ayant un statut ; afficher en pourcentage.
+3. **Latence** : même axe et filtre de statut, agrégation percentile 95 de
+   `orion.http.duration` (secondes).
+
+Ajouter ces visualisations à un tableau de bord. Pour distinguer une absence
+de trafic d'une panne de collecte, générer régulièrement une requête synthétique
+et vérifier l'arrivée d'un événement récent dans Discover, ainsi que l'état
+de Logstash et d'Elasticsearch. Une alerte externe de disponibilité reste
+nécessaire : cette démonstration ne configure pas d'alerte automatique.
+
+Le démarrage de l'application avec cet overlay attend que le pipeline Logstash
+soit disponible ; cela ne garantit pas la livraison ultérieure. Les logs
+d'accès Caddy excluent requête, IP cliente, URL et en-têtes ; les logs Spring
+peuvent néanmoins contenir des données sensibles. Utiliser uniquement des
+données fictives. Elasticsearch et Kibana sont **sans authentification ni
+TLS** ici : ne pas exposer cette stack ou l'utiliser en production. GELF utilise
+UDP, sans accusé de réception ni garantie de livraison ; les comptes et taux
+sont indicatifs, et des logs peuvent être perdus au démarrage ou en cas de
+panne. Aucun effacement automatique des index n'est configuré : surveiller
+l'espace disque et définir une rétention avant exploitation réelle.
+
+Arrêter uniquement ce projet avec les mêmes fichiers :
+
+```shell
+docker compose -f docker-compose.yml -f compose.monitoring.yml down
+```
+
+Le volume Elasticsearch persiste après `down`. Ne le supprimer qu'après avoir
+identifié le volume du projet et décidé que ses journaux peuvent être perdus.
+Le Compose sans overlay ne dépend pas d'ELK.
+
 ## Plan d'industrialisation Orion
 
 Le [dossier technique PDF](docs/documentation-technique-orion.pdf) détaille les

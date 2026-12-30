@@ -137,6 +137,12 @@ Réutiliser les deux références du dernier run sain et répéter pull, démarr
 
 Une compilation, un test, un smoke test ou un Quality Gate en échec bloque la livraison. Les alertes périodiques de dépendances déclenchent un traitement, pas une correction automatique.
 
+## Résultats et limites observés
+
+Le run GitHub 52720324843 a réussi les contrôles de build, de tests, la Quality Gate, la publication et le smoke test du couple d’images publié. Ses rapports indiquent deux tests JUnit sans échec et neuf tests Angular. JaCoCo couvre 37 lignes sur 65 (56,92 %) et 2 branches sur 8 (25 %). Le LCOV Angular couvre 39 lignes sur 117 (33,33 %) et 2 branches sur 21 (9,52 %). Ces chiffres décrivent le code instrumenté dans chaque rapport, pas l’ensemble des comportements métier.
+
+Priorité aux tests de validation, d’erreur et de modification des personnes et organisations, puis à un parcours de bout en bout avec données fictives. Suivre l’évolution des lignes et branches couvertes à chaque PR ; une couverture supérieure ne prouve pas l’absence de défaut. Conserver les rapports du run pour expliquer les écarts entre outils.
+
 ---
 
 # 5. Plan de sécurité
@@ -144,6 +150,10 @@ Une compilation, un test, un smoke test ou un Quality Gate en échec bloque la l
 ## Analyse et limites des résultats
 
 SonarQube Cloud relève des vulnérabilités, des points sensibles à examiner, des défauts de maintenabilité et de fiabilité. Avant acceptation, consigner le lien de l’analyse, la décision du Quality Gate, la couverture du nouveau code, les alertes non traitées et leur propriétaire. Les résultats d’une analyse automatique ne remplacent pas la validation du workflow CI et de ses rapports de couverture.
+
+Relevé de l’analyse publique du 30 décembre 2026 : Quality Gate accepté sur le nouveau code ; couverture globale Sonar 37,6 %, couverture des lignes 41,3 %, 24 bugs, 9 code smells, aucune vulnérabilité ni hotspot signalé. Sonar compte 33 problèmes ouverts : 30 majeurs, 2 mineurs et 1 critique. Ces métriques sont datées et leurs périmètres diffèrent des rapports JaCoCo et LCOV ; le zéro ne garantit pas l’absence de vulnérabilité.
+
+Le problème critique est la règle TypeScript S7059 dans person-details.component.ts : opération asynchrone lancée dans le constructeur. La déplacer dans un cycle de vie adapté et traiter les erreurs, puis réanalyser. Les alertes S9383, nombreuses, concernent la gestion des promesses ; examiner également les champs de formulaire sans libellé et les règles d’accessibilité. Trier les anomalies par impact et affecter un responsable : la gravité historique d’un problème n’est pas à confondre avec une vulnérabilité de sécurité.
 
 L’installation npm en build local a signalé 102 avis toutes dépendances confondues, dont 57 élevés et 7 critiques, lors de ce relevé. Ce nombre n’est ni un résultat Sonar ni une mesure de l’exploitabilité dans le conteneur final. Le tri doit distinguer dépendances de build, packages effectivement embarqués et contexte d’exposition.
 
@@ -169,11 +179,27 @@ Références : owasp.org/Top10/ ; rules.sonarsource.com ; docs.sonarsource.com/s
 
 Aucun historique de production n’est disponible. Ces quatre mesures restent non observées, plutôt que déclarées à zéro. Un registre d’exploitation doit relier pour chaque mise en service le changement, le SHA, l’heure, l’incident éventuel et l’heure du rétablissement.
 
+## Analyse de maturité et collecte proposée
+
+La maturité est initiale : la validation et la publication des images sont automatisées, mais aucun déploiement de production, incident ou rétablissement n’est tracé. Le temps d’un workflow GitHub mesure la CI, pas le lead time DORA ; le nombre de pushs GHCR ne mesure pas la fréquence de déploiement. Aucun classement DORA chiffré ne peut être justifié à ce stade.
+
+Après chaque mise en service réelle, l’équipe d’exploitation enregistre environnement, service, identifiant du changement, SHA et heures de commit et de déploiement réussi. Elle rattache les incidents et retours arrière à la mise en service, avec début et fin d’incident. En revue mensuelle : compter les mises en service réussies par semaine, calculer la médiane commit-vers-production, le nombre de déploiements ayant causé un incident divisé par le nombre de déploiements évalués, puis la médiane début-vers-rétablissement. Consigner la fenêtre d’observation et les changements encore trop récents pour évaluer l’échec ; distinguer zéro événement de données absentes.
+
 ## Tableau de bord et alertes
 
 Dans GitHub Actions, suivre la durée de build et de tests, la part des runs réussis et les échecs de publication. Dans SonarQube Cloud, suivre le Quality Gate, la couverture du nouveau code et l’âge des alertes ouvertes. En exploitation, ajouter un contrôle de disponibilité HTTP et un taux de réponses 5xx (5xx / requêtes) par fenêtre de cinq minutes.
 
 Traiter une publication échouée ou une indisponibilité en priorité. Identifier ensuite les tests instables et les durées anormales via une revue hebdomadaire. Objectifs et alertes chiffrés à calibrer après les premières semaines, avec des volumes suffisants pour éviter les seuils trompeurs.
+
+## Collecte locale ELK et KPI applicatifs
+
+L’overlay Compose optionnel transmet les sorties front et back via le pilote Docker GELF à Logstash, qui alimente Elasticsearch ; Kibana permet de filtrer et visualiser les index orion-logs-*. Le fichier Compose principal reste utilisable seul. La procédure de démarrage, création de la vue de données et visualisations Lens figure dans le README.
+
+Le journal d’accès Caddy fournit le statut et la durée en secondes, sans URL, IP cliente ni en-têtes. Sur les événements HTTP uniquement, suivre le nombre de requêtes par minute et ses pics, le taux de réponses 5xx sur le nombre total de réponses, et le 95e percentile de durée. Examiner en parallèle les erreurs applicatives Spring. Ces indicateurs d’accès au proxy ne remplacent ni les mesures internes, ni les traces distribuées.
+
+Toutes les versions Elastic sont alignées. En test local isolé, Kibana était accessible, les journaux des deux services ont été indexés, et des requêtes 200 et 502 ont produit statut et durée numériques sans les marqueurs fictifs de l’URL ou des en-têtes. Une vue de données Kibana a été créée ; les visualisations restent à construire avec la procédure du README. L’application a répondu pendant un arrêt de Logstash. Le démarrage de l’overlay attend le pipeline, mais GELF/UDP peut perdre des messages lors d’une panne et biaiser volumes et taux.
+
+La démonstration désactive la sécurité Elasticsearch ; Kibana et le port GELF sont limités à la boucle locale, sans authentification ni TLS. Ne pas utiliser de données réelles : les logs Spring restent susceptibles d’en contenir. Un contrôle synthétique externe doit vérifier périodiquement que des événements récents arrivent. Aucune alerte automatique ni politique d’expiration des index n’est incluse : surveiller l’espace et définir rétention et suppression avant exploitation. Pour un usage réel, activer TLS et authentification, filtrer les données, contrôler les accès, utiliser une collecte acquittée et tester sauvegarde et restauration.
 
 ---
 
@@ -190,3 +216,5 @@ En cas d’ajout de persistance : export natif quotidien chiffré, rétention in
 ## Maintien des outils
 
 Chaque mois, revoir les versions Java, Gradle, Node, Angular et Spring, les bases Docker et les actions GitHub. Corriger les alertes prioritaires sans attendre la revue mensuelle. Mettre à niveau via PR ciblée avec lockfile régénéré, couverture et smoke test. Migrer Angular progressivement vers une version maintenue et sélectionner un Node encore supporté ; valider ensuite une version Spring Boot maintenue. Ajuster le plan en fonction du risque et des résultats, sans appliquer de mise à jour forcée non testée.
+
+Pour Elasticsearch, Logstash et Kibana, vérifier mensuellement les correctifs et les compatibilités Elastic ; conserver des versions alignées et suivre la procédure officielle de migration avant changement majeur. Tester les trois images, l’ingestion, les visualisations et la restauration dans un environnement isolé avant mise en service. Les index locaux de démonstration ne sont pas sauvegardés automatiquement ; décider explicitement de leur durée de conservation et de leur intérêt avant suppression.
