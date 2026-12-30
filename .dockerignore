@@ -1,5 +1,10 @@
+.git
+**/.env
+**/.env.*
 /back/.gradle
 /back/build
+/back/bin
 /front/dist
 /front/node_modules
 /front/.angular
+/front/coverage

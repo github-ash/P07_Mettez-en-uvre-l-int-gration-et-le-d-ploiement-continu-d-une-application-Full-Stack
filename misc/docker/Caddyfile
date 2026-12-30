@@ -1,6 +1,17 @@
-* {
-	root * /app/front
-	encode gzip
-	try_files {path} /index.html
-	file_server
+{
+	persist_config off
+}
+
+:8080 {
+	@api path /api /api/*
+	handle @api {
+		reverse_proxy back:8080
+	}
+
+	handle {
+		root * /app/front
+		encode gzip
+		try_files {path} /index.html
+		file_server
+	}
 }

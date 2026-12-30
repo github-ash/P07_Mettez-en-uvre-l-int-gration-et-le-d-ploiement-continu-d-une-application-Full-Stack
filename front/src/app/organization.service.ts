@@ -60,7 +60,7 @@ export class OrganizationService {
   async addPerson(orgId: number, personId: number) {
     const response = await this.client.put(
       `${API_BASE_URL}/organizations/${orgId}/persons`,
-      `${API_BASE_URL}/persons/${personId}`,
+      new URL(`${API_BASE_URL}/persons/${personId}`, window.location.origin).href,
       { headers: { 'Content-Type': 'text/uri-list' } }
     )
     await firstValueFrom(response)

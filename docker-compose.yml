@@ -1,0 +1,26 @@
+services:
+  front:
+    image: ${FRONT_IMAGE:-orion-microcrm-front:local}
+    build:
+      context: .
+      target: front
+    depends_on:
+      - back
+    ports:
+      - "127.0.0.1:${CRM_PORT:-8080}:8080"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  back:
+    image: ${BACK_IMAGE:-orion-microcrm-back:local}
+    build:
+      context: .
+      target: back
+    environment:
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
