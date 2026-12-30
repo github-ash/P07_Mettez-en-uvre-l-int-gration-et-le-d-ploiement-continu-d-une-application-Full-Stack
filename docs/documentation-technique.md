@@ -39,9 +39,9 @@ Le CRM illustre la gestion d’individus et d’organisations. Avant industriali
 
 ## Veille et arbitrages
 
-Java 17 correspond au projet et fonctionne avec Gradle 8.7 ; Java 26 installé sur le poste n’est pas dans la matrice du Wrapper. Angular 17.3 est compatible avec Node 20, pas avec Node 24 dans sa matrice publiée. Node 20 est un choix de compatibilité temporaire, réservé au build. Les mises à niveau d’Angular et de Spring sont un travail distinct avant exploitation réelle.
+Le back a été mis à niveau vers Spring Boot 4.2.1 et Gradle Wrapper 8.14.4, avec Java 17. Angular 17.3 est compatible avec Node 20, pas avec Node 24 dans sa matrice publiée. Node 20 est un choix de compatibilité temporaire, réservé au build ; la migration d’Angular reste nécessaire avant exploitation réelle.
 
-Références : angular.dev/reference/versions ; docs.gradle.org/8.7/userguide/compatibility.html.
+Références : angular.dev/reference/versions ; docs.gradle.org/8.14.4/userguide/compatibility.html ; docs.spring.io/spring-boot/system-requirements.html.
 
 ---
 
@@ -163,7 +163,9 @@ L’installation npm en build local a signalé 102 avis toutes dépendances conf
 
 Le contrôle périodique lancé manuellement le 30 décembre 2026, run GitHub 52730252178, a effectivement exécuté npm audit et les deux scans Trivy. Pour les dépendances npm de production, le rapport JSON indique 4 avis élevés et 4 modérés, sans critique. Trivy signale notamment 12 alertes critiques et 34 élevées dans les bibliothèques Java de l’image back, ainsi que d’autres alertes élevées dans les couches et l’image front. Ces nombres sont datés, propres à chaque outil et ne démontrent pas à eux seuls l’exploitabilité ; vérifier les dépendances concernées, leur usage et les correctifs disponibles.
 
-Ces contrôles périodiques produisent des rapports mais ne bloquent pas le workflow ; son succès ne signifie donc pas absence de vulnérabilités. Priorité : qualifier et corriger les alertes critiques et élevées, migrer Angular et Spring Boot vers des versions maintenues dans une branche dédiée, mettre à jour les images, puis reconstruire, retester et rescanner avant toute exploitation réelle. La planification quotidienne est configurée mais son déclenchement automatique reste à observer ; le run cité a été lancé manuellement.
+Après mise à niveau du back vers Spring Boot 4.2.1, Trivy 0.70.0 n’a trouvé localement aucune alerte élevée ou critique dans les 77 bibliothèques Java détectées. Il signale encore 6 alertes élevées dans la couche Ubuntu et 5 dans un binaire Go inclus dans l’image ; l’image front reste à traiter. Les deux tests Java et un exercice complet de restauration par l’API ont réussi sur cette version.
+
+Ces contrôles périodiques produisent des rapports mais ne bloquent pas le workflow ; son succès ne signifie donc pas absence de vulnérabilités. Priorité : qualifier et corriger les alertes restantes, migrer Angular vers une version maintenue, mettre à jour les images, puis reconstruire, retester et rescanner avant toute exploitation réelle. La planification quotidienne est configurée mais son déclenchement automatique reste à observer ; le run cité a été lancé manuellement.
 
 ## Risques et mesures OWASP
 

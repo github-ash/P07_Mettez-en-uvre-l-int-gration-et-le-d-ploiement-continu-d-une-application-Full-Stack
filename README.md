@@ -17,7 +17,7 @@ L'application MicroCRM est une implémentation simplifiée d'un ["CRM" (Customer
 
 Ce [monorepo](https://en.wikipedia.org/wiki/Monorepo) contient les 2 composantes du projet "MicroCRM":
 
-- La partie serveur (ou "backend"), en Java SpringBoot 3;
+- La partie serveur (ou "backend"), en Java Spring Boot 4;
 - La partie cliente (ou "frontend"), en Angular 17.
 
 ### Démarrer avec les sources
@@ -165,9 +165,11 @@ Le tout-en-un historique est remplacé par les deux services Compose.
 
 L'audit npm et les scans Trivy sont **informatifs et non bloquants**. Le
 [contrôle manuel du 30 décembre 2026](https://github.com/github-ash/P07_Mettez-en-uvre-l-int-gration-et-le-d-ploiement-continu-d-une-application-Full-Stack/actions/runs/52730252178)
-a notamment signalé des alertes critiques dans l'image back : consulter les
-rapports et les traiter avant toute exploitation réelle. Un workflow vert ne
-signifie pas que les dépendances sont exemptes de vulnérabilités.
+a notamment signalé des alertes critiques dans l'ancienne image back. Depuis,
+Spring Boot a été mis à jour en 4.2.1 ; un nouveau scan local n'a signalé
+aucune alerte élevée ou critique dans ses bibliothèques Java, mais d'autres
+alertes subsistent dans les images et le front. Les qualifier avant toute
+exploitation réelle. Un workflow vert ne prouve pas l'absence de risques.
 
 ### Déployer les images publiées et revenir en arrière
 
@@ -294,18 +296,19 @@ procédures et distingue les contrôles locaux des résultats à confirmer sur G
 
 ### État initial et choix d'outils
 
-Le monorepo contient Spring Boot 3.2.5, Java 17, Gradle Wrapper 8.7 (pas de
+Le monorepo initial contenait Spring Boot 3.2.5, Java 17, Gradle Wrapper 8.7 (pas de
 Maven), Angular 17.3, TypeScript 5.4 et Karma/Jasmine. Le front possède six
 fichiers de tests (composants et services), le back deux tests (démarrage du
 contexte et intégration JPA). Le Dockerfile possède trois cibles : front,
 back et tout-en-un. Aucun workflow ni fichier Compose n'est fourni à l'origine.
 
-Le build conserve Java 17 et sélectionne Node 20 pour respecter les matrices
-[Gradle](https://docs.gradle.org/8.7/userguide/compatibility.html) et
+Le back utilise désormais Spring Boot 4.2.1 et Gradle Wrapper 8.14.4. Le build
+conserve Java 17 et sélectionne Node 20 pour respecter les matrices
+[Gradle](https://docs.gradle.org/8.14.4/userguide/compatibility.html) et
 [Angular](https://angular.dev/reference/versions). Node 20 et Angular 17 ne sont
 plus maintenus : ce choix transitoire est limité à la démonstration et au build,
 sans Node dans l'image finale. Prévoir une migration incrémentale Angular/Node
-et Spring Boot avant mise en production, sur une branche dédiée.
+avant mise en production, sur une branche dédiée.
 
 ### Tests et qualité
 
