@@ -163,6 +163,12 @@ Le tout-en-un historique est remplacé par les deux services Compose.
    aussi l'audit npm et les scans d'images. Le lancement manuel et le cron ne
    publient pas d'images.
 
+L'audit npm et les scans Trivy sont **informatifs et non bloquants**. Le
+[contrôle manuel du 30 décembre 2026](https://github.com/github-ash/P07_Mettez-en-uvre-l-int-gration-et-le-d-ploiement-continu-d-une-application-Full-Stack/actions/runs/52730252178)
+a notamment signalé des alertes critiques dans l'image back : consulter les
+rapports et les traiter avant toute exploitation réelle. Un workflow vert ne
+signifie pas que les dépendances sont exemptes de vulnérabilités.
+
 ### Déployer les images publiées et revenir en arrière
 
 Un push sur `main` publie sur GHCR les **images déjà testées**, après réussite

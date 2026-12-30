@@ -161,6 +161,10 @@ Le problème critique est la règle TypeScript S7059 dans person-details.compone
 
 L’installation npm en build local a signalé 102 avis toutes dépendances confondues, dont 57 élevés et 7 critiques, lors de ce relevé. Ce nombre n’est ni un résultat Sonar ni une mesure de l’exploitabilité dans le conteneur final. Le tri doit distinguer dépendances de build, packages effectivement embarqués et contexte d’exposition.
 
+Le contrôle périodique lancé manuellement le 30 décembre 2026, run GitHub 52730252178, a effectivement exécuté npm audit et les deux scans Trivy. Pour les dépendances npm de production, le rapport JSON indique 4 avis élevés et 4 modérés, sans critique. Trivy signale notamment 12 alertes critiques et 34 élevées dans les bibliothèques Java de l’image back, ainsi que d’autres alertes élevées dans les couches et l’image front. Ces nombres sont datés, propres à chaque outil et ne démontrent pas à eux seuls l’exploitabilité ; vérifier les dépendances concernées, leur usage et les correctifs disponibles.
+
+Ces contrôles périodiques produisent des rapports mais ne bloquent pas le workflow ; son succès ne signifie donc pas absence de vulnérabilités. Priorité : qualifier et corriger les alertes critiques et élevées, migrer Angular et Spring Boot vers des versions maintenues dans une branche dédiée, mettre à jour les images, puis reconstruire, retester et rescanner avant toute exploitation réelle. La planification quotidienne est configurée mais son déclenchement automatique reste à observer ; le run cité a été lancé manuellement.
+
 ## Risques et mesures OWASP
 
 - Contrôle d’accès : ni identité ni autorisation métier dans cette démonstration. Maintenir l’accès sur boucle locale ; prévoir SSO, rôles, journalisation et TLS avant tout accès réel.
