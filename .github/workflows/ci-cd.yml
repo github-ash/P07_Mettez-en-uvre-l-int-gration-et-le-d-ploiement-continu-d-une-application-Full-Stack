@@ -187,3 +187,38 @@ jobs:
             docker push "$image"
             printf -- '- `%s`\n' "$image" >> "$GITHUB_STEP_SUMMARY"
           done
+
+  verify-published:
+    name: Vérification des images publiées
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Télécharger et démarrer les images publiées
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          namespace="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf 'FRONT_IMAGE=%s/front:%s\n' "$namespace" "$GITHUB_SHA" >> "$GITHUB_ENV"
+          printf 'BACK_IMAGE=%s/back:%s\n' "$namespace" "$GITHUB_SHA" >> "$GITHUB_ENV"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          export FRONT_IMAGE="$namespace/front:$GITHUB_SHA"
+          export BACK_IMAGE="$namespace/back:$GITHUB_SHA"
+          docker compose pull
+          docker compose up --detach --no-build
+      - name: Vérifier les images téléchargées
+        run: bash scripts/smoke-compose.sh
+      - name: Diagnostiquer un échec Compose
+        if: ${{ failure() }}
+        run: docker compose logs --no-color --tail=100
+      - name: Arrêter les services
+        if: ${{ always() }}
+        run: docker compose down

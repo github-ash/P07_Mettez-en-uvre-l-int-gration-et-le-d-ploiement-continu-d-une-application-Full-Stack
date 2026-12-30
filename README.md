@@ -142,9 +142,15 @@ Le tout-en-un historique est remplacé par les deux services Compose.
    Choisir **GitHub Actions** comme méthode d'analyse et désactiver l'analyse
    automatique. Utiliser un projet unique pour Java et Angular ; vérifier que
    l'offre choisie prend en charge les analyses de PR nécessaires.
-2. Dans **Settings → Secrets and variables → Actions**, créer le secret
-   `SONAR_TOKEN` et les variables `SONAR_ORGANIZATION` et `SONAR_PROJECT_KEY`.
-   Accorder au token seulement les droits nécessaires à l'analyse.
+2. Dans l'organisation SonarQube Cloud, activer **Secretless analysis for
+   GitHub Actions**. Dans **Settings → Secrets and variables → Actions**
+   du dépôt GitHub, renseigner les variables `SONAR_ORGANIZATION` et
+   `SONAR_PROJECT_KEY`. Aucun secret Sonar permanent n'est nécessaire :
+   l'action d'authentification échange l'identité OIDC du job contre un jeton
+   temporaire limité au projet, transmis uniquement à l'étape d'analyse.
+   Ce réglage s'applique aux projets GitHub liés de l'organisation ; tout
+   workflow de leur dépôt peut demander un jeton d'analyse. Limiter les droits
+   d'écriture sur ces dépôts.
 3. Dans **Actions**, ouvrir **CI et publication Orion**. Examiner les jobs
    **Builds, tests et qualité** et **Images et démarrage Compose**, puis
    télécharger `rapports-tests-et-audit`. Sur une PR externe ou Dependabot,
@@ -158,7 +164,8 @@ Le tout-en-un historique est remplacé par les deux services Compose.
 ### Déployer les images publiées et revenir en arrière
 
 Un push sur `main` publie sur GHCR les **images déjà testées**, après réussite
-des deux jobs de CI. Le résumé du job de publication affiche les références
+des deux jobs de CI. Un dernier job télécharge ces images depuis GHCR,
+les démarre avec Compose et rejoue le smoke test. Le résumé du job de publication affiche les références
 `ghcr.io/<propriétaire>/<dépôt>/<service>:<sha>`. Copier celles du même run.
 Pour un registre privé, effectuer `docker login ghcr.io` avec un accès de
 lecture. Depuis la racine du dépôt (Bash) :
@@ -244,8 +251,8 @@ couvertes localement, distinct du Quality Gate). Les deux images ont démarré
 avec Compose et le smoke test
 a passé les contrôles du front, de la route SPA et des collections HAL. Le
 transfert des images a été vérifié localement avec `docker save` puis
-`docker load`. Les jobs hébergés, le Quality Gate et la publication GHCR
-restent à vérifier après mise en place d'un dépôt autorisé et de SonarQube Cloud.
+`docker load`. Un run GitHub a validé les builds, les tests, le démarrage
+Compose, la Quality Gate Sonar et la publication du couple sur GHCR.
 
 Le relevé local `npm audit --omit=dev` a signalé huit alertes sur les
 dépendances de production (quatre élevées et quatre modérées). Il faut les

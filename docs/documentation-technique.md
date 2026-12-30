@@ -49,13 +49,13 @@ Références : angular.dev/reference/versions ; docs.gradle.org/8.7/userguide/co
 
 ## Exécution et dépendances
 
-Push, pull request vers main, planification et lancement manuel déclenchent le workflow. Deux jobs démarrent en parallèle : le job de build/tests/qualité et le job de construction et de démarrage Compose. Une seule branche du graphe a accès à GHCR : le job de publication, sur un push de main et après succès des deux autres.
+Push, pull request vers main, planification et lancement manuel déclenchent le workflow. Deux jobs démarrent en parallèle : le job de build/tests/qualité et le job de construction et de démarrage Compose. Sur un push de main, le job de publication s’exécute après succès des deux autres ; un dernier job récupère le couple publié et vérifie son démarrage.
 
 ## Builds, tests et qualité
 
 Les étapes Java valident le Wrapper, compilent le projet, créent le JAR, exécutent JUnit et exportent JaCoCo. Les étapes Angular installent strictement les dépendances verrouillées, construisent le front et exécutent Karma en mode headless avec sortie LCOV. Les rapports sont accessibles dans l’artefact rapports-tests-et-audit pendant 14 jours.
 
-L’analyse Sonar exploite les classes compilées et les couvertures sans reconstruire le code. L’attente du Quality Gate fait partie du job : une erreur d’analyse ou un résultat refusé empêche la publication. Le scan avec secret n’est pas exécuté sur les PR externes ou Dependabot.
+L’analyse Sonar exploite les classes compilées et les couvertures sans reconstruire le code. L’attente du Quality Gate fait partie du job : une erreur d’analyse ou un résultat refusé empêche la publication. Le scan authentifié n’est pas exécuté sur les PR externes ou Dependabot.
 
 ## Pourquoi ces actions ?
 
@@ -74,7 +74,7 @@ Les actions maintenues du catalogue GitHub configurent les environnements, les c
 
 ## Configuration initiale GitHub
 
-Importer le dépôt approuvé dans SonarQube Cloud ; sélectionner l’analyse par GitHub Actions et désactiver l’analyse automatique. Dans GitHub, renseigner le secret SONAR_TOKEN et les variables SONAR_ORGANIZATION et SONAR_PROJECT_KEY. Ne pas copier le token dans la configuration locale, les commandes de démonstration ni les journaux.
+Importer le dépôt approuvé dans SonarQube Cloud ; sélectionner l’analyse par GitHub Actions et désactiver l’analyse automatique. Activer l’analyse sans secret pour GitHub Actions dans l’organisation Sonar. Dans GitHub, renseigner les variables SONAR_ORGANIZATION et SONAR_PROJECT_KEY. Le job obtient par OIDC un jeton temporaire limité au projet, transmis uniquement au scanner ; aucun jeton permanent n’est stocké. Ce réglage concerne les projets liés de l’organisation : limiter l’écriture sur leurs dépôts, car leurs workflows peuvent demander un jeton d’analyse.
 
 Configurer ensuite la protection de main avec une revue et les deux jobs requis. Pour reproduire un échec, ouvrir le run, lire l’étape en erreur, récupérer les rapports, reproduire localement et relancer le job via Actions. Tenir compte de la politique des secrets pour les contributeurs externes.
 
@@ -102,7 +102,7 @@ Depuis la racine : docker compose config --quiet, puis docker compose up --build
 
 ## Contrat de publication
 
-Le job Compose exporte les deux images après le smoke test. Sur un push de main, il remet l’archive temporaire au job de publication. Celui-ci charge les mêmes images ; il ne relance pas le build. Sa permission packages:write est isolée des jobs qui exécutent du code de PR. Les deux références GHCR comportent le SHA Git et sont affichées dans le résumé du run.
+Le job Compose exporte les deux images après le smoke test. Sur un push de main, il remet l’archive temporaire au job de publication. Celui-ci charge les mêmes images ; il ne relance pas le build. Sa permission packages:write est isolée des jobs qui exécutent du code de PR. Les deux références GHCR comportent le SHA Git et sont affichées dans le résumé du run. Un job distinct, limité à packages:read, télécharge ensuite les deux images et rejoue le smoke test avec Compose.
 
 Une publication en deux opérations n’est pas atomique : une image peut être présente si le deuxième push échoue. Utiliser uniquement le couple issu d’un run terminé avec succès. Une référence vers un digest peut être conservée par l’exploitant pour figer une restauration longue durée. Les références SHA identifient le code mais ne remplacent pas un digest de registre.
 
@@ -143,7 +143,7 @@ Une compilation, un test, un smoke test ou un Quality Gate en échec bloque la l
 
 ## Analyse et limites des résultats
 
-SonarQube Cloud relève des vulnérabilités, des points sensibles à examiner, des défauts de maintenabilité et de fiabilité. Avant acceptation, consigner le lien de l’analyse, la décision du Quality Gate, la couverture du nouveau code, les alertes non traitées et leur propriétaire. Sans dépôt publié ni jeton activé, aucun de ces résultats distants n’est présenté comme observé.
+SonarQube Cloud relève des vulnérabilités, des points sensibles à examiner, des défauts de maintenabilité et de fiabilité. Avant acceptation, consigner le lien de l’analyse, la décision du Quality Gate, la couverture du nouveau code, les alertes non traitées et leur propriétaire. Les résultats d’une analyse automatique ne remplacent pas la validation du workflow CI et de ses rapports de couverture.
 
 L’installation npm en build local a signalé 102 avis toutes dépendances confondues, dont 57 élevés et 7 critiques, lors de ce relevé. Ce nombre n’est ni un résultat Sonar ni une mesure de l’exploitabilité dans le conteneur final. Le tri doit distinguer dépendances de build, packages effectivement embarqués et contexte d’exposition.
 
